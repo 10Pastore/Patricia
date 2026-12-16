@@ -1,6 +1,7 @@
 #pragma once
 #include "human.h"
 #include "search.h"
+#include "polyglot.h"
 #include <iostream>
 #include <memory>
 
@@ -212,7 +213,9 @@ void uci(ThreadInfo &thread_info, Position &position) {
              "option name MultiPV type spin default 1 min 1 max 255\n"
              "option name Skill_Level type spin default 21 min 1 max 21\n"
              "option name Move_Overhead type spin default 50 min 0 max 5000\n"
-             "option name UCI_Chess960 type check default false\n");
+             "option name UCI_Chess960 type check default false\n"
+             "option name OwnBook type check default false\n"
+             "option name BookFile type string default <empty>\n");
 
       /*for (auto &param : params) {
         std::cout << "option name " << param.name << " type spin default "
@@ -232,102 +235,67 @@ void uci(ThreadInfo &thread_info, Position &position) {
     }
 
     else if (command == "setoption") {
-      std::string name;
-      int value;
-      input_stream >> command;
-      input_stream >> name;
-      input_stream >> command;
-
-      if (name == "UCI_LimitStrength" || name == "UCI_Chess960") {
-        std::string value;
-        input_stream >> value;
-        if (value == "true") {
-          thread_data.is_frc = true;
-
-        }
-
-        else {
-          thread_data.is_frc = false;
-        }
-
-        continue;
-      }
-
-      else if (name == "SyzygyPath") {
-        std::string value;
-        input_stream >> value;
+      // Preserve complete BookFile values, including spaces in file paths.
+      const std::size_t name_pos = input.find("name ");
+      const std::size_t value_pos = input.find(" value ");
+      if (name_pos == std::string::npos || value_pos == std::string::npos ||
+          value_pos <= name_pos + 5) continue;
+      std::string name = input.substr(name_pos + 5, value_pos - name_pos - 5);
+      std::string value = input.substr(value_pos + 7);
+      while (!value.empty() && (value.back() == '\r' || value.back() == '\n'))
+        value.pop_back();
+      if (name == "OwnBook") {
+        polyglot_ownbook = (value == "true" || value == "1");
+      } else if (name == "BookFile") {
+        polyglot_book_file = (value == "<empty>" || value == "null") ? "" : value;
+      } else if (name == "UCI_Chess960") {
+        thread_data.is_frc = (value == "true" || value == "1");
+      } else if (name == "SyzygyPath") {
         tb_init(value.c_str());
-        if (TB_LARGEST) {
-          printf("Tablebase initialized at path %s\n", value.c_str());
-        } else {
-          printf("Error initializing tablebase. Please try again!\n");
-        }
-      }
-
-      input_stream >> value;
-
-      if (name == "Hash") {
-        resize_TT(value);
-      }
-
-      else if (name == "Threads") {
-
+        if (TB_LARGEST) printf("Tablebase initialized at path %s\n", value.c_str());
+        else printf("Error initializing tablebase. Please try again!\n");
+      } else if (name == "Hash") {
+        resize_TT(std::max(1, std::stoi(value)));
+      } else if (name == "Threads") {
+        int threads = std::max(1, std::stoi(value));
         thread_data.terminate = true;
-
         reset_barrier.arrive_and_wait();
         idle_barrier.arrive_and_wait();
-
-        for (int i = 0; i < thread_data.threads.size(); i++) {
-          if (thread_data.threads[i].joinable()) {
-            thread_data.threads[i].join();
-          }
-        }
-
+        for (int i = 0; i < thread_data.threads.size(); i++)
+          if (thread_data.threads[i].joinable()) thread_data.threads[i].join();
         thread_data.thread_infos.clear();
         thread_data.threads.clear();
-
         thread_data.terminate = false;
-        thread_data.num_threads = value;
-
+        thread_data.num_threads = threads;
         reset_barrier.reset(thread_data.num_threads);
         idle_barrier.reset(thread_data.num_threads);
         search_end_barrier.reset(thread_data.num_threads);
-
-        for (int i = 0; i < value - 1; i++) {
+        for (int i = 0; i < threads - 1; i++) {
           thread_data.thread_infos.emplace_back();
           thread_data.threads.emplace_back(loop, i);
         }
-      }
-
-      else if (name == "Skill_Level") {
-        if (value == 21) {
-          thread_info.is_human = false;
-        }
-
+      } else if (name == "Skill_Level") {
+        int level = std::clamp(std::stoi(value), 1, 21);
+        if (level == 21) thread_info.is_human = false;
         else {
           thread_info.is_human = true;
-          int to_elo = skill_levels[value - 1];
+          int to_elo = skill_levels[level - 1];
           thread_info.cp_loss = 120 - (to_elo / 25);
         }
-      }
-
-      else if (name == "MultiPV") {
-        thread_info.multipv = value;
-      }
-
-      else if (name == "Move_Overhead") {
-        thread_data.move_overhead = value;
-      }
-
-      else {
-        for (auto &param : params) {
-          if (name == param.name) {
-            *param.value = value;
-            if (name == "LMRBase" || name == "LMRRatio") {
-              init_LMR();
+      } else if (name == "MultiPV") {
+        thread_info.multipv = std::max(1, std::stoi(value));
+      } else if (name == "Move_Overhead") {
+        thread_data.move_overhead = std::max(0, std::stoi(value));
+      } else {
+        try {
+          int numeric_value = std::stoi(value);
+          for (auto &param : params) {
+            if (name == param.name) {
+              *param.value = numeric_value;
+              if (name == "LMRBase" || name == "LMRRatio") init_LMR();
             }
           }
-        }
+        } catch (...) {}
       }
     }
 
@@ -440,6 +408,13 @@ void uci(ThreadInfo &thread_info, Position &position) {
       thread_info.opt_time = (time / 20 + increment) * 6 / 10;
 
     run:
+      if (polyglot_ownbook) {
+        Move book_move = MoveNone;
+        if (polyglot_probe(position, book_move)) {
+          printf("bestmove %s\\n", internal_to_uci(position, book_move).c_str());
+          continue;
+        }
+      }
       run_thread(position, thread_info, s);
     }
 
