@@ -411,7 +411,7 @@ void uci(ThreadInfo &thread_info, Position &position) {
       if (polyglot_ownbook) {
         Move book_move = MoveNone;
         if (polyglot_probe(position, book_move)) {
-          printf("bestmove %s\\n", internal_to_uci(position, book_move).c_str());
+          printf("bestmove %s\n", internal_to_uci(position, book_move).c_str());
           continue;
         }
       }
