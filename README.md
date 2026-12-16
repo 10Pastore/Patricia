@@ -97,6 +97,23 @@ Patricia supports a few options for users:
 
 `go movetime`: Search a position for a given number of milliseconds.
 
+
+### Polyglot opening books
+
+The UCI engine build on the `feature/polyglot-ownbook` branch supports external
+Polyglot `.bin` opening books:
+
+- `OwnBook`: enable or disable book moves (default: `false`).
+- `BookFile`: full path to a Polyglot `.bin` file. Paths containing spaces are supported.
+
+When `OwnBook` is enabled and the current position has a legal move in the
+selected book, Patricia chooses a move randomly in proportion to its Polyglot
+weight. If the file is missing, the position is not in the book, or no legal
+book move is available, normal Patricia search is used.
+
+In En Croissant, add the engine executable and set `OwnBook = true` and
+`BookFile = C:\\path\\to\\your-book.bin` in the engine options.
+
 ***
 
 ## Evaluation and Filtering
