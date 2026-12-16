@@ -244,6 +244,8 @@ void uci(ThreadInfo &thread_info, Position &position) {
       std::string value = input.substr(value_pos + 7);
       while (!value.empty() && (value.back() == '\r' || value.back() == '\n'))
         value.pop_back();
+      if (value.size() >= 2 && value.front() == '"' && value.back() == '"')
+        value = value.substr(1, value.size() - 2);
       if (name == "OwnBook") {
         polyglot_ownbook = (value == "true" || value == "1");
       } else if (name == "BookFile") {
