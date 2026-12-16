@@ -24,7 +24,7 @@ jobs:
         working-directory: engine
         run: |
           clang++ --version
-          clang++ -O3 -std=c++20 -ffast-math -DNDEBUG src/patricia.cpp src/fathom/src/tbprobe.c -o Patricia-Polyglot-Windows-x64.exe
+          clang++ -O3 -std=c++20 -ffast-math -DNDEBUG -static -static-libgcc -static-libstdc++ src/patricia.cpp src/fathom/src/tbprobe.c -o Patricia-Polyglot-Windows-x64.exe
 
       - name: Upload engine
         uses: actions/upload-artifact@v4
